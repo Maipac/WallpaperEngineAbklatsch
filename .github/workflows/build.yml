@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: macOS-Build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versionen
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: App kompilieren
+        run: swift build -c release
+
+      - name: Shader mit dem Metal-Compiler prüfen
+        run: |
+          BIN_DIR="$(swift build -c release --show-bin-path)"
+          "$BIN_DIR/Tapete" --export-shaders build/shaders
+          if ! xcrun -sdk macosx -f metal >/dev/null 2>&1; then
+            echo "Metal-Toolchain fehlt, lade sie nach …"
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          for shader in build/shaders/*.metal; do
+            echo "→ $shader"
+            xcrun -sdk macosx metal -c "$shader" -o "${shader%.metal}.air"
+          done
+
+      - name: App-Bundle bauen
+        run: ./scripts/build-app.sh
+
+      - name: Zippen
+        run: ditto -c -k --keepParent build/Tapete.app build/Tapete.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tapete
+          path: build/Tapete.zip
+          if-no-files-found: error
